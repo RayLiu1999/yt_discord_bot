@@ -12,11 +12,12 @@ import {
   sendMessage,
   addErrorLog,
   getAppState,
+  setAppState,
   getPendingLiveSchedules,
   markLiveScheduleNotified,
   sendLiveNotification,
 } from "#src/functions";
-import crawler from "#src/crawler";
+import { runCrawl } from "#src/crawl-runner";
 import config from "#src/config";
 import { connectDB } from "#src/db";
 
@@ -87,6 +88,7 @@ async function loadCommand(filePath) {
 // 指令頻道限制映射：指令名稱 → 允許的 Discord 頻道 ID 列表
 const commandChannelMap = {
   crawl: [config.VIDEO_CHANNEL_ID, config.STREAM_CHANNEL_ID],
+  status: [config.VIDEO_CHANNEL_ID, config.STREAM_CHANNEL_ID],
   video: [config.VIDEO_CHANNEL_ID],
   stream: [config.STREAM_CHANNEL_ID],
   notify_live: [config.STREAM_CHANNEL_ID],
@@ -162,6 +164,10 @@ client.on(Events.ClientReady, async () => {
 
 function scheduleNextCrawl() {
   const delay = getDelayToNextHalfHour();
+  const nextCrawlAt = new Date(Date.now() + delay);
+  void setAppState("nextCrawlAt", nextCrawlAt.toISOString()).catch((error) =>
+    addErrorLog("保存下一次爬蟲時間失敗", error),
+  );
   console.log(`排程時間：${new Date().toLocaleString()}`);
   console.log(
     `距離下一次執行時間：${Math.round((delay / 1000 / 60) * 10) / 10} 分鐘`,
@@ -193,7 +199,10 @@ function scheduleNextCrawl() {
     }
 
     try {
-      await crawler(client);
+      const result = await runCrawl(client, { source: "scheduler" });
+      if (result.status === "skipped") {
+        console.log("已有其他爬蟲執行中，排程本次跳過");
+      }
     } catch (error) {
       addErrorLog(error);
     }

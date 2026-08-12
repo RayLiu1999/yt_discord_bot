@@ -12,7 +12,9 @@
 
 - 🤖 **自動追蹤**：每小時整點與半點自動檢查追蹤頻道，獲取最新影片與直播。
 - 📺 **影片/直播推播**：支援分開頻道推播，資訊包含標題、連結、縮圖及發布時間。
-- 📅 **直播預告通知**：自動追蹤即將開始的直播並在開播前通知被 Tag 的使用者。
+- 🎨 **Embed 與關鍵字過濾**：通知以 Embed 顯示，可依影片標題設定 include/exclude 關鍵字。
+- 📅 **直播開始通知**：自動追蹤即將開始的直播，並將開播時的 Tag 通知發送到獨立頻道。
+- 🩺 **爬蟲狀態監控**：提供 `/status`、執行鎖、重試與失敗狀態告警。
 - 🛠️ **全斜線指令 (Slash Commands)**：現代化的指令互動介面，支援權限與頻道限制。
 - 💾 **資料庫保存**：使用 MongoDB 記錄已發送過的影片，避免重複推送。
 
@@ -34,10 +36,17 @@ CLIENT_ID=           # Discord 應用程式 ID (Bot User ID)
 GUILD_ID=            # 測試用的 Discord 伺服器 ID (可用於快速部署指令)
 
 VIDEO_CHANNEL_ID=    # 影片通知發送的頻道 ID
-STREAM_CHANNEL_ID=   # 直播通知發送的頻道 ID
+STREAM_CHANNEL_ID=   # 直播影片／預告發送的頻道 ID
+LIVE_NOTIFICATION_CHANNEL_ID=1537053651862822952 # 直播開始 Tag 通知頻道 ID
 
 CRAWLER_TYPE=fetch   # 爬蟲類型 (建議維持 fetch)
 MONGODB_URI=         # MongoDB 連線字串
+
+# 可選：以逗號分隔、不分大小寫的標題關鍵字
+VIDEO_INCLUDE_KEYWORDS=
+VIDEO_EXCLUDE_KEYWORDS=
+STREAM_INCLUDE_KEYWORDS=
+STREAM_EXCLUDE_KEYWORDS=
 ```
 
 #### 3. 指令部署
@@ -82,8 +91,9 @@ pnpm start
 
 #### 其它核心指令
 
-- `/notify_live`：切換個人是否要接收直播開播的 `@提及` 通知。
+- `/notify_live`：切換個人是否要接收直播開播的 `@提及` 通知（發送到 `LIVE_NOTIFICATION_CHANNEL_ID`）。
 - `/crawl`：手動立即觸發一次爬蟲掃描（包含影片與直播）。
+- `/status`：查看 Discord、MongoDB、最近爬蟲結果、失敗頻道與下一次排程。
 
 ### 🛠️ 技術棧
 
@@ -137,7 +147,7 @@ graph TD
 
 - 🤖 **Auto Tracking**: Automatically checks tracked channels every 30 minutes (at :00 and :30) for new videos and streams.
 - 📺 **Video/Stream Push**: Supports separate notification channels with details including title, link, thumbnail, and publication time.
-- 📅 **Live Schedule Notifications**: Tracks upcoming live streams and notifies tagged users before they start.
+- 📅 **Live Start Notifications**: Tracks upcoming live streams and sends start-time mentions to a dedicated channel.
 - 🛠️ **Full Slash Commands**: Modern interaction interface with permission and channel restriction support.
 - 💾 **Database Persistence**: Uses MongoDB to record sent items and prevent duplicate notifications.
 
@@ -159,10 +169,17 @@ CLIENT_ID=           # Discord Application ID
 GUILD_ID=            # Discord Guild ID (for fast command deployment)
 
 VIDEO_CHANNEL_ID=    # Channel ID for video notifications
-STREAM_CHANNEL_ID=   # Channel ID for stream notifications
+STREAM_CHANNEL_ID=   # Channel ID for live content and previews
+LIVE_NOTIFICATION_CHANNEL_ID=1537053651862822952 # Channel ID for live-start mentions
 
 CRAWLER_TYPE=fetch   # Crawler type (fetch recommended)
 MONGODB_URI=         # MongoDB connection URI
+
+# Optional comma-separated, case-insensitive title filters
+VIDEO_INCLUDE_KEYWORDS=
+VIDEO_EXCLUDE_KEYWORDS=
+STREAM_INCLUDE_KEYWORDS=
+STREAM_EXCLUDE_KEYWORDS=
 ```
 
 #### 3. Command Deployment
@@ -207,8 +224,9 @@ This bot uses **Slash Commands** exclusively.
 
 #### Other Core Commands
 
-- `/notify_live`: Toggle your personal `@mention` notification for live stream starts.
+- `/notify_live`: Toggle your personal `@mention` notification for live stream starts (sent to `LIVE_NOTIFICATION_CHANNEL_ID`).
 - `/crawl`: Manually trigger a crawl for both videos and live streams.
+- `/status`: View Discord, MongoDB, crawler, failure, and next-schedule status.
 
 ### 🛠️ Tech Stack
 

@@ -4,8 +4,16 @@ import {
   AppState,
   LiveSchedule,
   LiveNotificationUser,
+  CrawlLock,
+  CrawlRun,
 } from "#src/db";
 import config from "#src/config";
+import {
+  buildVideoEmbedBatch,
+} from "#src/notifications";
+
+const CRAWL_LOCK_KEY = "crawl";
+const DEFAULT_CRAWL_LEASE_MS = 10 * 60 * 1000;
 
 // 延遲函數
 function delay(time) {
@@ -84,35 +92,73 @@ async function sendMessage(client, channelId, message) {
 }
 
 // 發送影片（接收陣列參數，不再讀檔）
-// 回傳是否所有訊息都發送成功，呼叫端應依此判斷是否要標記為已發送
-async function sendVideo(client, videos, channelId) {
+// 每個 Discord 批次成功後立即保存已發送紀錄，降低程序中途崩潰造成重送的機率。
+async function sendVideo(client, videos, channelId, type = "videos") {
   if (!videos || videos.length === 0) {
     console.log("最新影片皆已發送！-" + new Date().toLocaleString());
-    return false;
+    return {
+      allSucceeded: true,
+      sentItems: [],
+      failedItems: [],
+      notificationFailedItems: [],
+      persistenceFailedItems: [],
+      batches: 0,
+    };
   }
 
   let allSucceeded = true;
-  let links = [];
-  for (let i = 0; i < videos.length; i++) {
-    if (links.includes(videos[i].link)) continue;
+  const uniqueItems = [];
+  const seenIds = new Set();
 
-    links.push(videos[i].link);
+  for (const item of videos) {
+    const key = item.id || item.videoId || item.link;
+    if (!key || seenIds.has(key)) continue;
+    seenIds.add(key);
+    uniqueItems.push(item);
+  }
 
-    // 每次發送5個
-    if (links.length === 5) {
-      const sent = await sendMessage(client, channelId, links.join("\n"));
-      if (!sent) allSucceeded = false;
-      links = [];
+  const sentItems = [];
+  const failedItems = [];
+  const notificationFailedItems = [];
+  const persistenceFailedItems = [];
+  let batches = 0;
+
+  // Discord Embed 批次最多 10 個；本專案維持規格要求的 5 個上限。
+  for (let i = 0; i < uniqueItems.length; i += 5) {
+    const batch = uniqueItems.slice(i, i + 5);
+    const payload = {
+      embeds: buildVideoEmbedBatch(batch, type),
+      allowedMentions: { parse: [] },
+    };
+    const sent = await sendMessage(client, channelId, payload);
+    batches += 1;
+
+    if (sent) {
+      sentItems.push(...batch);
+
+      try {
+        await addSentItems(batch, type);
+      } catch (error) {
+        allSucceeded = false;
+        failedItems.push(...batch);
+        persistenceFailedItems.push(...batch);
+        addErrorLog("已發送但保存已發送紀錄失敗", error);
+      }
+    } else {
+      allSucceeded = false;
+      failedItems.push(...batch);
+      notificationFailedItems.push(...batch);
     }
   }
 
-  // 發送剩餘的
-  if (links.length > 0) {
-    const sent = await sendMessage(client, channelId, links.join("\n"));
-    if (!sent) allSucceeded = false;
-  }
-
-  return allSucceeded;
+  return {
+    allSucceeded,
+    sentItems,
+    failedItems,
+    notificationFailedItems,
+    persistenceFailedItems,
+    batches,
+  };
 }
 
 // 新增錯誤 log（安全處理各種錯誤類型，可額外附上情境說明）
@@ -174,18 +220,47 @@ async function getSentItems(type) {
 // 批次新增已發送項目
 async function addSentItems(items, type) {
   if (!items || items.length === 0) return;
-  const docs = items.map((item) => ({
-    videoId: item.id,
-    type,
-    title: item.title,
-    link: item.link,
-    thumbnail: item.pic,
-    publishedTime: item.time,
-    duration: item.duration,
-    viewCount: item.views,
-    channelId: item.channelId,
+
+  const uniqueItems = new Map();
+  for (const item of items) {
+    const videoId = item.id || item.videoId;
+    if (!videoId) continue;
+    uniqueItems.set(`${videoId}:${type}`, {
+      videoId,
+      type,
+      title: item.title,
+      link: item.link,
+      thumbnail: item.pic || item.thumbnail,
+      publishedTime: item.time || item.publishedTime,
+      duration: item.duration,
+      viewCount: item.views || item.viewCount,
+      channelId: item.channelId,
+    });
+  }
+
+  const operations = [...uniqueItems.values()].map((doc) => ({
+    updateOne: {
+      filter: { videoId: doc.videoId, type: doc.type },
+      update: { $setOnInsert: doc },
+      upsert: true,
+    },
   }));
-  return SentItem.insertMany(docs);
+
+  if (operations.length === 0) return;
+
+  try {
+    return await SentItem.bulkWrite(operations, { ordered: false });
+  } catch (error) {
+    // 多個 instance 同時 upsert 時，unique index 可能回報 duplicate key；
+    // 該項目已被視為處理完成，不應讓整輪爬蟲失敗。
+    if (
+      error?.code === 11000 ||
+      error?.writeErrors?.every?.((item) => item.code === 11000)
+    ) {
+      return { duplicateKeysHandled: true };
+    }
+    throw error;
+  }
 }
 
 // 取得應用程式狀態
@@ -201,6 +276,114 @@ async function setAppState(key, value) {
     { $set: { value, updatedAt: new Date() } },
     { upsert: true },
   );
+}
+
+// ===== 爬蟲 lease lock 與 run record =====
+
+async function acquireCrawlLock(
+  owner,
+  leaseMs = DEFAULT_CRAWL_LEASE_MS,
+  now = new Date(),
+) {
+  const leaseUntil = new Date(now.getTime() + leaseMs);
+
+  try {
+    const lock = await CrawlLock.findOneAndUpdate(
+      {
+        key: CRAWL_LOCK_KEY,
+        $or: [
+          { leaseUntil: { $lte: now } },
+          { leaseUntil: { $exists: false } },
+        ],
+      },
+      {
+        $set: { owner, leaseUntil },
+        $setOnInsert: { key: CRAWL_LOCK_KEY },
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    ).lean();
+
+    return lock?.owner === owner ? lock : null;
+  } catch (error) {
+    // 兩個 instance 同時建立固定 key 時，只有一個應成功；另一個視為 busy。
+    if (error?.code === 11000) return null;
+    throw error;
+  }
+}
+
+async function releaseCrawlLock(owner) {
+  return CrawlLock.deleteOne({ key: CRAWL_LOCK_KEY, owner });
+}
+
+async function getCrawlLockState(now = new Date()) {
+  const lock = await CrawlLock.findOne({ key: CRAWL_LOCK_KEY }).lean();
+  if (!lock) {
+    return { active: false, runId: null, leaseUntil: null };
+  }
+
+  const leaseUntil = lock.leaseUntil ? new Date(lock.leaseUntil) : null;
+  const active = Boolean(leaseUntil && leaseUntil.getTime() > now.getTime());
+  return {
+    active,
+    runId: active ? lock.owner : null,
+    leaseUntil: leaseUntil?.toISOString() || null,
+  };
+}
+
+async function createCrawlRun(data) {
+  return CrawlRun.create({
+    ...data,
+    status: data.status || "running",
+    counts: data.counts || { videos: 0, streams: 0, sent: 0 },
+    failedChannels: data.failedChannels || [],
+    errorSummary: data.errorSummary || [],
+  });
+}
+
+async function finishCrawlRun(runId, data) {
+  return CrawlRun.findOneAndUpdate(
+    { runId },
+    {
+      $set: {
+        status: data.status,
+        finishedAt: data.finishedAt,
+        durationMs: data.durationMs,
+        counts: data.counts,
+        failedChannels: data.failedChannels || [],
+        errorSummary: data.errorSummary || [],
+      },
+    },
+    { new: true },
+  ).lean();
+}
+
+async function getLatestCrawlRun() {
+  return CrawlRun.findOne({}).sort({ startedAt: -1 }).lean();
+}
+
+function parseJsonState(value, fallback = null) {
+  if (!value) return fallback;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return fallback;
+  }
+}
+
+async function getCurrentCrawlState() {
+  const [lock, latestRun, healthValue, nextCrawlAt] = await Promise.all([
+    getCrawlLockState(),
+    getLatestCrawlRun(),
+    getAppState("crawlHealth"),
+    getAppState("nextCrawlAt"),
+  ]);
+
+  return {
+    lock,
+    latestRun,
+    health: parseJsonState(healthValue, null),
+    nextCrawlAt,
+  };
 }
 
 // 檢查並移除超過 3 個月未更新的頻道
@@ -310,7 +493,12 @@ async function sendLiveNotification(client, schedule) {
 
   const message = `🔴 **直播開始啦！**\n${userTagPrefix}${schedule.title || "直播"}\n${videoUrl}`;
 
-  return sendMessage(client, schedule.discordChannelId, message);
+  // 以目前設定為準，讓既有尚未開播的排程也會改送到新頻道。
+  return sendMessage(
+    client,
+    config.LIVE_NOTIFICATION_CHANNEL_ID || schedule.discordChannelId,
+    message,
+  );
 }
 
 export {
@@ -328,6 +516,13 @@ export {
   addSentItems,
   getAppState,
   setAppState,
+  acquireCrawlLock,
+  releaseCrawlLock,
+  getCrawlLockState,
+  createCrawlRun,
+  finishCrawlRun,
+  getLatestCrawlRun,
+  getCurrentCrawlState,
   checkAndRemoveInactiveChannels,
   addLiveSchedule,
   getPendingLiveSchedules,

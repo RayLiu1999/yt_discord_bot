@@ -40,7 +40,10 @@ const sentItemSchema = new mongoose.Schema({
   sentAt: { type: Date, default: Date.now },
 });
 
-sentItemSchema.index({ videoId: 1, type: 1 });
+// 同一個影片在同一種通知類型只應被視為一筆已發送紀錄。
+// 若既有正式資料庫存在重複資料，請先人工審核清理後再建立此索引；
+// 程式不會自動刪除未知資料。
+sentItemSchema.index({ videoId: 1, type: 1 }, { unique: true });
 sentItemSchema.index({ sentAt: 1 }, { expireAfterSeconds: 7 * 24 * 60 * 60 }); // 7 天後自動清除
 
 // 應用程式狀態（取代 lastTime.json）
@@ -74,6 +77,45 @@ const liveNotificationUserSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now },
 });
 
+// 爬蟲執行 lease。固定 key 讓多個 Bot instance 也能透過 MongoDB 原子操作互斥。
+const crawlLockSchema = new mongoose.Schema(
+  {
+    key: { type: String, required: true, unique: true, default: "crawl" },
+    owner: { type: String, required: true },
+    leaseUntil: { type: Date, required: true },
+  },
+  { timestamps: true },
+);
+
+// 爬蟲執行紀錄，完成後 30 天由 MongoDB TTL index 清理。
+const crawlRunSchema = new mongoose.Schema(
+  {
+    runId: { type: String, required: true, unique: true },
+    source: { type: String, required: true, enum: ["scheduler", "manual"] },
+    status: {
+      type: String,
+      required: true,
+      enum: ["running", "success", "partial", "failed", "skipped"],
+    },
+    startedAt: { type: Date, required: true },
+    finishedAt: { type: Date },
+    durationMs: { type: Number },
+    counts: {
+      videos: { type: Number, default: 0 },
+      streams: { type: Number, default: 0 },
+      sent: { type: Number, default: 0 },
+    },
+    failedChannels: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    errorSummary: { type: [String], default: [] },
+  },
+  { timestamps: true },
+);
+
+crawlRunSchema.index(
+  { finishedAt: 1 },
+  { expireAfterSeconds: 30 * 24 * 60 * 60 },
+);
+
 // ===== Model 匯出 =====
 
 export const Channel = mongoose.model("Channel", channelSchema);
@@ -84,3 +126,16 @@ export const LiveNotificationUser = mongoose.model(
   "LiveNotificationUser",
   liveNotificationUserSchema,
 );
+export const CrawlLock = mongoose.model("CrawlLock", crawlLockSchema);
+export const CrawlRun = mongoose.model("CrawlRun", crawlRunSchema);
+
+export function getMongoConnectionState() {
+  const readyState = mongoose.connection.readyState;
+  const labels = ["disconnected", "connected", "connecting", "disconnecting"];
+
+  return {
+    readyState,
+    label: labels[readyState] || "unknown",
+    isReady: readyState === 1,
+  };
+}
