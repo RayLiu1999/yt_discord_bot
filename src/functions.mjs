@@ -8,9 +8,7 @@ import {
   CrawlRun,
 } from "#src/db";
 import config from "#src/config";
-import {
-  buildVideoEmbedBatch,
-} from "#src/notifications";
+import { buildPlainTextBatch } from "#src/notifications";
 
 const CRAWL_LOCK_KEY = "crawl";
 const DEFAULT_CRAWL_LEASE_MS = 10 * 60 * 1000;
@@ -111,9 +109,10 @@ async function sendVideo(client, videos, channelId, type = "videos") {
   const seenIds = new Set();
 
   for (const item of videos) {
-    const key = item.id || item.videoId || item.link;
-    if (!key || seenIds.has(key)) continue;
-    seenIds.add(key);
+    // 原本是依照實際發送的 URL 去重，保留相同格式與行為。
+    const link = item?.link;
+    if (!link || seenIds.has(link)) continue;
+    seenIds.add(link);
     uniqueItems.push(item);
   }
 
@@ -123,14 +122,11 @@ async function sendVideo(client, videos, channelId, type = "videos") {
   const persistenceFailedItems = [];
   let batches = 0;
 
-  // Discord Embed 批次最多 10 個；本專案維持規格要求的 5 個上限。
+  // 維持原本格式：每批最多 5 個純文字連結，每個連結一行。
   for (let i = 0; i < uniqueItems.length; i += 5) {
     const batch = uniqueItems.slice(i, i + 5);
-    const payload = {
-      embeds: buildVideoEmbedBatch(batch, type),
-      allowedMentions: { parse: [] },
-    };
-    const sent = await sendMessage(client, channelId, payload);
+    const message = buildPlainTextBatch(batch);
+    const sent = await sendMessage(client, channelId, message);
     batches += 1;
 
     if (sent) {

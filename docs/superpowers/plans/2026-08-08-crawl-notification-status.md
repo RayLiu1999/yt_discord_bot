@@ -7,7 +7,7 @@
 - 先建立共用爬蟲執行入口，再把排程與手動指令接上，避免兩套流程逐漸分叉。
 - MongoDB 是唯一持久化來源；不引入 Keyv、Redis 或額外 queue service。
 - 固定使用 `VIDEO_CHANNEL_ID` 與 `STREAM_CHANNEL_ID`，不擴充成多頻道訂閱模型。
-- 純邏輯（retry 判斷、keyword filter、Embed payload、status formatting）先獨立，方便用 Node 內建 `node:test` 測試。
+- 純邏輯（retry 判斷、keyword filter、純文字通知批次、status formatting）先獨立，方便用 Node 內建 `node:test` 測試。
 - 每完成一個階段就執行測試，避免三項功能一起改完才排錯。
 
 ## Phase 0：基線與文件
@@ -77,7 +77,7 @@ lock 取得必須是 MongoDB 原子操作，並處理 stale lease 與 duplicate-
 - 一個頻道失敗時另一個頻道結果仍保留。
 - 執行器在成功、失敗、例外與 skipped 時都會釋放／更新狀態。
 
-## Phase 2：Embed 與關鍵字過濾
+## Phase 2：純文字通知與關鍵字過濾
 
 ### 2.1 設定
 
@@ -96,17 +96,16 @@ lock 取得必須是 MongoDB 原子操作，並處理 stale lease 與 duplicate-
 
 - `parseKeywordList(value)`
 - `matchesKeywordFilter(title, filter)`
-- `buildVideoEmbed(item, type)`
-- `buildVideoEmbedBatch(items, type)`
+- `buildPlainTextBatch(items)`
 
-Embed builder 不應直接碰 Discord client；實際發送由既有 `sendMessage`／發送 helper 負責。
+通知格式 builder 不應直接碰 Discord client；實際發送由既有 `sendMessage`／發送 helper 負責。
 
 ### 2.3 接入 crawler
 
 - 在建立 upcoming live schedule 前套用 stream filter。
-- 影片與直播通知改用 Embed batch。
+- 影片與直播通知改回純文字連結 batch。
 - 保持每批最多 5 筆。
-- 缺少 thumbnail、duration 或 view count 時優雅省略欄位。
+- 每批最多 5 個連結，每個連結一行。
 - 失敗頻道告警仍使用既有影片通知頻道，避免增加新的環境變數。
 
 ### 2.4 Phase 2 測試
@@ -115,8 +114,7 @@ Embed builder 不應直接碰 Discord client；實際發送由既有 `sendMessag
 - include 至少命中一個才通過。
 - exclude 命中時排除。
 - 大小寫與空白處理。
-- video／stream Embed 顏色、標題 URL、縮圖與 optional fields。
-- Embed batch 的分批數量。
+- 純文字連結格式與分批數量。
 
 ## Phase 3：`/status` 與監控
 

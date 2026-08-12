@@ -2,8 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  buildVideoEmbed,
-  buildVideoEmbedBatch,
+  buildPlainTextBatch,
   matchesKeywordFilter,
   parseKeywordList,
 } from "#src/notifications";
@@ -26,41 +25,24 @@ test("keyword filter 支援 include、exclude 與大小寫不敏感", () => {
   assert.equal(matchesKeywordFilter("任何影片", {}), true);
 });
 
-test("video / stream embed 包含連結、縮圖與可用 metadata", () => {
-  const video = buildVideoEmbed(
-    {
-      title: "新影片",
-      link: "https://www.youtube.com/watch?v=abc",
-      pic: "https://i.ytimg.com/vi/abc/hqdefault.jpg",
-      time: "1710000000",
-      duration: "10:20",
-      views: "1,234",
-    },
-    "videos",
+test("純文字通知每個連結一行，並忽略缺少連結的項目", () => {
+  assert.equal(
+    buildPlainTextBatch([
+      { title: "影片 1", link: "https://example.com/1" },
+      { title: "沒有連結" },
+      { title: "影片 2", link: "https://example.com/2" },
+    ]),
+    "https://example.com/1\nhttps://example.com/2",
   );
-  const stream = buildVideoEmbed(
-    {
-      title: "直播",
-      link: "https://www.youtube.com/watch?v=live",
-    },
-    "streams",
-  );
-
-  assert.equal(video.title, "新影片");
-  assert.equal(video.url, "https://www.youtube.com/watch?v=abc");
-  assert.equal(video.thumbnail.url.includes("hqdefault"), true);
-  assert.equal(video.fields.length, 2);
-  assert.match(stream.title, /LIVE/);
-  assert.equal(stream.url, "https://www.youtube.com/watch?v=live");
 });
 
-test("embed batch 保持每批最多五個項目時可正確分批", () => {
+test("純文字 batch 保持每批最多五個項目時可正確分批", () => {
   const items = Array.from({ length: 6 }, (_, index) => ({
     title: `影片 ${index}`,
     link: `https://example.com/${index}`,
   }));
   const batches = [items.slice(0, 5), items.slice(5)];
 
-  assert.equal(buildVideoEmbedBatch(batches[0], "videos").length, 5);
-  assert.equal(buildVideoEmbedBatch(batches[1], "videos").length, 1);
+  assert.equal(buildPlainTextBatch(batches[0]).split("\n").length, 5);
+  assert.equal(buildPlainTextBatch(batches[1]).split("\n").length, 1);
 });
