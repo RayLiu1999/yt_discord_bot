@@ -46,10 +46,27 @@ function makeFailure({ type, url, channelId, error }) {
   };
 }
 
-function extractInitialData(html, url) {
+const INLINE_INITIAL_DATA_PATTERN =
+  /(?:var\s+ytInitialData|window\[["']ytInitialData["']\])\s*=\s*(?=\{)/;
+
+/**
+ * 從頻道頁 HTML 取出 ytInitialData。YouTube 會 A/B 交替輸出兩種格式：
+ * 1. `<script>var ytInitialData = {...};</script>`（舊格式，也可能是 window["ytInitialData"] = {...}）
+ * 2. `<script id="yt-initial-data" type="application/json">{...}</script>`，
+ *    再由 `window['ytInitialData'] = JSON.parse(...)` 讀取（HTTP 200，但沒有 var 宣告）
+ * 只認得格式 1 時，格式 2 會被誤判為「找不到 ytInitialData」而讓整輪爬蟲降級。
+ */
+export function extractInitialData(html, url) {
   const $ = cheerio.load(html);
+
+  const jsonScript = $("script#yt-initial-data").first();
+  if (jsonScript.length > 0) {
+    const jsonText = (jsonScript.text() || "").trim();
+    if (jsonText) return JSON.parse(jsonText);
+  }
+
   const scriptElement = $("script").filter(function () {
-    return /var ytInitialData\s*=/.test($(this).html() || "");
+    return INLINE_INITIAL_DATA_PATTERN.test($(this).html() || "");
   });
   const script = scriptElement.first().html();
 
@@ -57,8 +74,9 @@ function extractInitialData(html, url) {
     throw new Error(`找不到 ytInitialData：${url}`);
   }
 
+  const match = script.match(INLINE_INITIAL_DATA_PATTERN);
   const jsonText = script
-    .replace(/var ytInitialData\s*=\s*/, "")
+    .slice(match.index + match[0].length)
     .replace(/;\s*$/, "");
   return JSON.parse(jsonText);
 }
