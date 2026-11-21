@@ -84,6 +84,24 @@ function parseScheduledTime(text) {
   );
 }
 
+// 一般影片與已結束直播的 metadataParts 通常是 [觀看次數, 發布時間]；
+// 但觀看數被隱藏（例如會員限定）時只剩 [發布時間]，不能固定取 index 1。
+const RELATIVE_TIME_PATTERN = /前|ago|直播時間|Streamed/i;
+
+function splitViewsAndTime(metadataParts) {
+  const texts = metadataParts.map((part) => part?.text?.content || "");
+  const timeIndex = texts.findIndex((text) => RELATIVE_TIME_PATTERN.test(text));
+
+  if (timeIndex === -1) {
+    return { viewCount: texts[0] || "", publishedTimeText: texts[1] || "" };
+  }
+
+  return {
+    viewCount: texts.find((text, index) => index !== timeIndex && text) || "",
+    publishedTimeText: texts[timeIndex],
+  };
+}
+
 // 解析單一 richItemRenderer 項目。type 為 "videos" 或 "streams"，
 // 影響 metadataRows 與 badge 的判讀方式。找不到資料時回傳 null。
 function parseLockupItem(item, type) {
@@ -118,13 +136,11 @@ function parseLockupItem(item, type) {
       publishedTimeText = scheduledStartTime;
     } else {
       streamType = "ended";
-      viewCount = metadataParts[0]?.text?.content || "";
-      publishedTimeText = metadataParts[1]?.text?.content || "";
+      ({ viewCount, publishedTimeText } = splitViewsAndTime(metadataParts));
       duration = badge.text || "";
     }
   } else {
-    viewCount = metadataParts[0]?.text?.content || "";
-    publishedTimeText = metadataParts[1]?.text?.content || "";
+    ({ viewCount, publishedTimeText } = splitViewsAndTime(metadataParts));
     duration = badge.text || "";
   }
 

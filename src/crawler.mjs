@@ -82,6 +82,20 @@ export function extractInitialData(html, url) {
 }
 
 /**
+ * 決定用來判斷「是否為今天」的時間值；回傳 null 代表不應通知。
+ * 只有「直播中」本來就沒有發布時間，才以現在時間代替；
+ * 已結束的直播若拿不到時間，不能當成今天，否則每輪都會被重新送出。
+ */
+export function resolveNotificationTime(
+  { type, streamType, publishedTimeText },
+  nowSeconds = Math.floor(Date.now() / 1000),
+) {
+  if (publishedTimeText) return publishedTimeText;
+  if (type === "streams" && streamType !== "live") return null;
+  return nowSeconds;
+}
+
+/**
  * 抓取單一頻道。所有頻道各自處理 request、解析與錯誤，避免一個失敗中斷另一個。
  */
 export async function fetchCrawler(
@@ -191,7 +205,12 @@ export async function fetchCrawler(
 
       if (checkIsSended(sentItems, videoId)) continue;
 
-      if (!checkTime(videoPublishedTime || Math.floor(Date.now() / 1000))) {
+      const notificationTime = resolveNotificationTime({
+        type,
+        streamType,
+        publishedTimeText: videoPublishedTime,
+      });
+      if (notificationTime === null || !checkTime(notificationTime)) {
         continue;
       }
 
@@ -229,8 +248,11 @@ export async function execute(client, options = {}) {
 
   const videosChannels = await getChannels("videos");
   const streamsChannels = await getChannels("streams");
-  const sendedVideos = await getSentItems("videos");
-  const sendedStreams = await getSentItems("streams");
+  // 去重必須看所有仍保留（TTL 7 天）的已發送紀錄，不能只看今天：
+  // SentItem 以 { videoId, type } upsert，重送時不會刷新 sentAt，
+  // 只看今天會讓昨天送過、今天仍符合條件的直播每輪都被重送。
+  const sendedVideos = await getSentItems("videos", { todayOnly: false });
+  const sendedStreams = await getSentItems("streams", { todayOnly: false });
 
   if (videosChannels.length === 0) {
     await sendMessage(client, config.VIDEO_CHANNEL_ID, "影片頻道清單為空");

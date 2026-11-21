@@ -37,8 +37,9 @@ function checkTime(time) {
       return false;
     }
   } else {
+    // 需比對完整日期；只比 getDate() 會讓「下個月同一天」的排程（例如免費聊天室）被當成今天。
     const date = new Date(parseInt(time) * 1000);
-    if (date.getDate() !== now.getDate()) {
+    if (date.toDateString() !== now.toDateString()) {
       return false;
     }
   }
@@ -205,12 +206,19 @@ async function updateChannelDate(channelId, type, date) {
   );
 }
 
-// 取得已發送項目
-async function getSentItems(type) {
-  // 只取今天的已發送項目
-  const todayStart = new Date();
+// 組出已發送項目的查詢條件。todayOnly 供 /video sent、/stream sent 顯示「今日」清單；
+// 爬蟲去重需傳 todayOnly: false，看所有仍在 TTL 內的紀錄。
+function buildSentItemsQuery(type, { todayOnly = true, now = new Date() } = {}) {
+  if (!todayOnly) return { type };
+
+  const todayStart = new Date(now);
   todayStart.setHours(0, 0, 0, 0);
-  return SentItem.find({ type, sentAt: { $gte: todayStart } }).lean();
+  return { type, sentAt: { $gte: todayStart } };
+}
+
+// 取得已發送項目
+async function getSentItems(type, options) {
+  return SentItem.find(buildSentItemsQuery(type, options)).lean();
 }
 
 // 批次新增已發送項目
@@ -508,6 +516,7 @@ export {
   addChannel,
   removeChannel,
   updateChannelDate,
+  buildSentItemsQuery,
   getSentItems,
   addSentItems,
   getAppState,
