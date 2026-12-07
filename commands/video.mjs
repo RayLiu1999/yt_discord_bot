@@ -5,6 +5,7 @@ import {
   removeChannel,
   addErrorLog,
   getSentItems,
+  normalizeChannelId,
 } from "#src/functions";
 
 export const data = new SlashCommandBuilder()
@@ -20,7 +21,7 @@ export const data = new SlashCommandBuilder()
       .addStringOption((opt) =>
         opt
           .setName("channel_id")
-          .setDescription("YouTube 頻道 ID（例如 @channelname）")
+          .setDescription("YouTube 頻道（可省略 @，例如 @channelname 或 channelname）")
           .setRequired(true),
       ),
   )
@@ -31,7 +32,7 @@ export const data = new SlashCommandBuilder()
       .addStringOption((opt) =>
         opt
           .setName("channel_id")
-          .setDescription("YouTube 頻道 ID（例如 @channelname）")
+          .setDescription("YouTube 頻道（可省略 @，例如 @channelname 或 channelname）")
           .setRequired(true),
       ),
   )
@@ -60,7 +61,9 @@ export async function execute(interaction) {
     }
 
     case "add": {
-      const channelId = interaction.options.getString("channel_id");
+      const channelId = normalizeChannelId(
+        interaction.options.getString("channel_id"),
+      );
 
       // 檢查是否已存在
       const existing = await getChannels("videos");
@@ -80,7 +83,9 @@ export async function execute(interaction) {
     }
 
     case "del": {
-      const channelId = interaction.options.getString("channel_id");
+      const channelId = normalizeChannelId(
+        interaction.options.getString("channel_id"),
+      );
 
       try {
         await removeChannel(channelId, "videos");

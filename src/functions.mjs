@@ -183,6 +183,18 @@ function addErrorLog(context, error) {
 
 // ===== 資料庫操作函數 =====
 
+// 正規化 YouTube 頻道識別碼：允許使用者省略 @，
+// 已是 @handle 或 UC 開頭的 channel ID 則維持原樣。
+const YOUTUBE_CHANNEL_ID_PATTERN = /^UC[\w-]{22}$/;
+
+function normalizeChannelId(input) {
+  const value = String(input ?? "").trim();
+  if (!value) return value;
+  if (value.startsWith("@")) return value;
+  if (YOUTUBE_CHANNEL_ID_PATTERN.test(value)) return value;
+  return `@${value}`;
+}
+
 // 取得頻道清單
 async function getChannels(type) {
   return Channel.find({ type }).lean();
@@ -512,6 +524,7 @@ export {
   sendMessage,
   sendVideo,
   addErrorLog,
+  normalizeChannelId,
   getChannels,
   addChannel,
   removeChannel,

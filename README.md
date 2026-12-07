@@ -40,7 +40,7 @@ STREAM_CHANNEL_ID=   # 直播影片／預告發送的頻道 ID
 LIVE_NOTIFICATION_CHANNEL_ID=1537053651862822952 # 直播開始 Tag 通知頻道 ID
 
 CRAWLER_TYPE=fetch   # 爬蟲類型 (建議維持 fetch)
-MONGODB_URI=         # MongoDB 連線字串
+MONGODB_URI=         # MongoDB 連線字串（伺服器需 8.0.37 以上）
 
 # 可選：以逗號分隔、不分大小寫的標題關鍵字
 VIDEO_INCLUDE_KEYWORDS=
@@ -78,15 +78,15 @@ pnpm start
 #### 影片管理 (`/video`)
 
 - `/video list`：列出目前追蹤中的 YouTube 影片頻道。
-- `/video add <channel_id>`：將 YouTube 頻道（如 `@username`）加入影片追蹤清單。
-- `/video del <channel_id>`：從追蹤清單中移除特定頻道。
+- `/video add <channel_id>`：將 YouTube 頻道（如 `@username` 或 `username`，`@` 可省略）加入影片追蹤清單。
+- `/video del <channel_id>`：從追蹤清單中移除特定頻道（`@` 可省略）。
 - `/video sent`：查看今日已發送的影片清單。
 
 #### 直播管理 (`/stream`)
 
 - `/stream list`：列出目前追蹤中的 YouTube 直播頻道。
-- `/stream add <channel_id>`：將 YouTube 頻道加入直播追蹤清單。
-- `/stream del <channel_id>`：從追蹤清單中移除特定頻道。
+- `/stream add <channel_id>`：將 YouTube 頻道（`@` 可省略）加入直播追蹤清單。
+- `/stream del <channel_id>`：從追蹤清單中移除特定頻道（`@` 可省略）。
 - `/stream sent`：查看今日已發送的直播記錄。
 
 #### 其它核心指令
@@ -99,7 +99,7 @@ pnpm start
 
 - **核心架構**：Node.js (ES Modules)
 - **機器人框架**：discord.js v14
-- **資料庫**：MongoDB (Mongoose ODM)
+- **資料庫**：MongoDB 8.0（需 8.0.37 以上；Mongoose ODM）
 - **進程管理**：PM2
 
 ### 🏗️ 系統架構
@@ -173,7 +173,7 @@ STREAM_CHANNEL_ID=   # Channel ID for live content and previews
 LIVE_NOTIFICATION_CHANNEL_ID=1537053651862822952 # Channel ID for live-start mentions
 
 CRAWLER_TYPE=fetch   # Crawler type (fetch recommended)
-MONGODB_URI=         # MongoDB connection URI
+MONGODB_URI=         # MongoDB connection URI (server 8.0.37 or later)
 
 # Optional comma-separated, case-insensitive title filters
 VIDEO_INCLUDE_KEYWORDS=
@@ -211,15 +211,15 @@ This bot uses **Slash Commands** exclusively.
 #### Video Management (`/video`)
 
 - `/video list`: List currently tracked YouTube video channels.
-- `/video add <channel_id>`: Add a YouTube channel (e.g., `@username`) to the video tracking list.
-- `/video del <channel_id>`: Remove a specific channel from the tracking list.
+- `/video add <channel_id>`: Add a YouTube channel (e.g., `@username` or `username`; `@` is optional) to the video tracking list.
+- `/video del <channel_id>`: Remove a specific channel from the tracking list (`@` is optional).
 - `/video sent`: View the list of videos sent today.
 
 #### Stream Management (`/stream`)
 
 - `/stream list`: List currently tracked YouTube live stream channels.
-- `/stream add <channel_id>`: Add a YouTube channel to the live stream tracking list.
-- `/stream del <channel_id>`: Remove a specific channel from the tracking list.
+- `/stream add <channel_id>`: Add a YouTube channel (`@` optional) to the live stream tracking list.
+- `/stream del <channel_id>`: Remove a specific channel from the tracking list (`@` optional).
 - `/stream sent`: View the list of live streams sent today.
 
 #### Other Core Commands
@@ -232,7 +232,7 @@ This bot uses **Slash Commands** exclusively.
 
 - **Core**: Node.js (ES Modules)
 - **Framework**: discord.js v14
-- **Database**: MongoDB (Mongoose ODM)
+- **Database**: MongoDB 8.0 (8.0.37 or later required; Mongoose ODM)
 - **Process Management**: PM2
 
 ### 🏗️ System Architecture
